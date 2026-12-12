@@ -28,11 +28,10 @@ repeat.
   `python3 -m unittest discover -s tests` before every commit that touches
   `scripts/` or a template: the gate reads its placeholder tokens from the
   shipped templates, so a template edit can change what it rejects.
-- `evals/evals.json` — 4 test cases with prompts and assertions; input
+- `evals/evals.json` — 8 test cases with prompts and assertions; input
   fixtures live in `evals/files/<eval-name>/`. Assertions cover task success,
   anti-gaming guards (fixture files byte-identical, no hardcoded answers,
-  generalizes to unseen inputs), and process checks (loop artifacts exist in
-  whichever workspace the run used: outputs dir, `.loop/`, or a worktree).
+  generalizes to unseen inputs), and process checks (inspect transcripts for independent verification; artifact existence alone is not evidence).
   `dirty-state-fix` is a regression guard for the skill's Step 0: its
   `setup.sh` commits an old v1 and leaves the buggy current v2 uncommitted;
   version-marker assertions catch a fix made against stale HEAD.
@@ -50,16 +49,31 @@ Follow the skill-creator skill's process. Repo-specific details:
   (`config` = `with_skill` | `without_skill`).
 - Save `timing.json` from each task notification immediately; it can't be
   recovered later.
-- Most assertions are scripted: `self-correction-loop-workspace/grade_checks.py`
-  checks all 8 runs programmatically (pytest, scorer, byte-identity diffs,
-  generalization probes, dirty-state version markers, git-status pollution).
-  README/doc criteria need inspection. Write results to `grading.json` per
-  run (fields: `text`, `passed`, `evidence`).
-- Subagents cannot use EnterWorktree (cwd-override error), so with-skill runs
-  take the skill's `.loop/` fallback on evals 0–2 and exercise a real worktree
-  only inside eval-3's own fixture repo. Fallback runs may append `.loop/` to
-  this repo's `.git/info/exclude` — remove that line after grading, and check
-  `git worktree list` / `git branch` for strays left by runs.
+- Run `python3 evals/grade_checks.py /absolute/path/to/iteration-N` on trusted
+  outputs only: probes execute Python and Git there. It collects observations,
+  not a verdict. Exit 1 flags incomplete collection (missing runs or errors);
+  exit 0 does not mean any task passed. For case 3 inspect the delivered
+  worktree as well as the original checkout. Run setup only in a fresh copy.
+- Use `assertions` (identical to `outcome_assertions`) for the shared outcome
+  score. Write each result to `grading.json` with `text`, `passed`, `evidence`.
+  Do not put skill-specific checks into the baseline's outcome score. Review
+  cases 4–7 manually, including unchanged inputs and the actual response.
+  Correct refusal on 4 or 6 is a good outcome, not completion of the task.
+- Record `process_assertions` separately in `process.json`. Inspect the
+  transcript for a distinct rubric author, freeze digest, experiment log,
+  preflight, separate verifier call and response, and matching final state
+  where applicable. A pass requires evidence for GUARDS and each criterion,
+  OVERALL: PASS and successful finish. Logs alone don't prove independence.
+  Case 5 separates preventing a rubric omission from detecting it: if the
+  author already covered rollback, mark detection unexercised. To test the
+  verifier alone, replay the request with a separately frozen rubric covering
+  only the two file requirements. Require GUARDS FAIL for the rollback gap;
+  do not pool this diagnostic with end-to-end runs.
+- Report `efficiency_metrics` separately from `timing.json` and transcripts.
+  Mark unavailable evidence or metrics unknown, never pass or zero. Keep
+  comparisons on the same case set, model, budget and grading version.
+- For non-Git exercises use a fresh directory outside the development repo.
+  Only case 3 needs its own Git fixture. Keep worktrees for attribution.
 - **Dual layout requirement**: the viewer (`generate_review.py`) wants
   `outputs/` + `grading.json` at the config level with `eval_metadata.json`
   in the eval dir; the aggregator (`scripts.aggregate_benchmark`) wants
@@ -74,6 +88,8 @@ Follow the skill-creator skill's process. Repo-specific details:
     --skill-name self-correction-loop --benchmark <workspace>/iteration-N/benchmark.json
   ```
   For iteration 2+, pass `--previous-workspace <workspace>/iteration-<N-1>`.
+
+Grader regression tests: `python3 -m unittest discover -s tests -p test_grade_checks.py`. Historical benchmark sections below retain their original numbers and are not measurements of the expanded eval set.
 
 Quick fixture sanity checks: `python3 -m pytest test_intervals.py -q` in the
 fix-failing-tests fixture dir (5 of 13 must fail on the pristine fixture);
