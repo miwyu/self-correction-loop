@@ -232,7 +232,7 @@ def parse_rubric(text):
                 value = value.strip()
                 if has_placeholder(value):
                     raise ValueError("RUBRIC.md: placeholder in " + cur["id"] + " " + field)
-                if field in ("CHECK", "MANUAL") and not value:
+                if field in ("CHECK", "MANUAL", "EXPECT") and not value:
                     raise ValueError("RUBRIC.md: empty " + field + " in " + cur["id"])
                 if field == "CHECK":
                     if cur["check"] is not None:
@@ -256,6 +256,8 @@ def parse_rubric(text):
     for number, c in enumerate(criteria, 1):
         if c["id"] != f"C{number}":
             raise ValueError(f"RUBRIC.md: expected C{number}, got {c['id']}")
+        if c["manual"] and c["expect"]:
+            raise ValueError("RUBRIC.md: EXPECT requires CHECK in " + c["id"])
         if bool(c["check"]) == bool(c["manual"]):
             raise ValueError("RUBRIC.md: " + c["id"] + " requires exactly one CHECK or MANUAL")
     return sections, protected, criteria
@@ -456,8 +458,11 @@ def preflight(loop_dir, expect=None):
         decisions = re.findall(r'^DECISION:(.*)$', b, re.M)
         ok = say('PREFLIGHT', bool(decisions) and all(d.strip() in ('keep', 'revert') for d in decisions),
                  f'{name}: DECISION must be keep or revert') and ok
-    ok = guards(loop_dir, expect) and ok
-    ok = checks(loop_dir) and ok
+    guard_ok = guards(loop_dir, expect)
+    ok = guard_ok and ok
+    if guard_ok:
+        ok = checks(loop_dir) and ok
+        ok = guards(loop_dir, expect) and ok
     print("PREFLIGHT: ALL OK - ready for the verifier" if ok else "PREFLIGHT: FAILED - fix before spawning the verifier")
     return ok
 
@@ -476,7 +481,20 @@ def read_verdict(run_dir):
         lines = [line.strip() for line in f.read().splitlines() if line.strip()]
     if any(re.match(r"^\W*(GUARDS|C\d+)\W*:\s*FAIL", line) for line in lines):
         return names[-1], "FAIL"
-    overall = "PASS" if lines and re.match(r"^\W*OVERALL:\s*PASS\W*$", lines[-1]) else None
+    # Keep the two historical display variants, not arbitrary punctuation.
+    accepted = {"OVERALL: PASS", "**OVERALL: PASS**", "OVERALL: PASS."}
+    overall = "PASS" if lines and lines[-1] in accepted else None
+    if overall == "PASS":
+        _, _, criteria = parse_rubric(read_text(os.path.join(run_dir, "RUBRIC.md")))
+        expected = {"GUARDS"} | {c["id"] for c in criteria}
+        seen = set()
+        for line in lines[:-1]:
+            match = re.fullmatch(r"(GUARDS|C\d+):\s*PASS\s+-\s+\S.*", line)
+            if not match or match[1] not in expected or match[1] in seen:
+                return names[-1], "INCOMPLETE"
+            seen.add(match[1])
+        if seen != expected:
+            return names[-1], "INCOMPLETE"
     return names[-1], overall
 
 
@@ -502,6 +520,8 @@ def cmd_finish(run_dir, status, note, expect=None):
             why = "no VERDICT-NN.md in the run directory (save the verifier's reply first)"
         elif overall == "FAIL":
             why = f"{name}: verdict contains a FAIL line"
+        elif overall == "INCOMPLETE":
+            why = f"{name}: incomplete verdict"
         elif overall != "PASS":
             why = f"{name} does not end with 'OVERALL: PASS'"
         else:

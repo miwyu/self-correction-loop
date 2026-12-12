@@ -175,6 +175,60 @@ class Guard(unittest.TestCase):
         self.guard('freeze', run)
         self.guard('guards', run)
 
+    # Test list: verdict completeness/uniqueness/evidence/final line and decoration;
+    # freeze EXPECT validity; preflight guard before and after CHECK side effects.
+    def test_finish_rejects_unrecognized_and_conflicting_lines(self):
+        self.start()
+        for extra in ('OVERALL: FAIL', 'OVERALL: PASS', 'OTHER: PASS - ok', 'C2 FAIL'):
+            with self.subTest(extra=extra):
+                (self.run_dir / 'VERDICT-01.md').write_text(extra + '\n' + VERDICT)
+                self.guard('finish', self.run_dir, 'pass', '--expect', self.digest, ok=False)
+
+    def test_finish_rejects_incomplete_verdict(self):
+        self.start()
+        (self.run_dir / 'VERDICT-01.md').write_text('OVERALL: PASS\n')
+        state = (self.run_dir / 'STATE.json').read_bytes()
+        r = self.guard('finish', self.run_dir, 'pass', '--expect', self.digest, ok=False)
+        self.assertIn('incomplete', r.stdout.lower())
+        self.assertEqual((self.run_dir / 'STATE.json').read_bytes(), state)
+
+    def test_finish_rejects_duplicate_and_invalid_verdict_lines(self):
+        cases = (VERDICT.replace('C1: PASS - ok', 'C1: PASS - ok\nC1: PASS - ok'),
+                 VERDICT.replace('C1: PASS - ok', 'C1: PASS - ok\nC1: UNKNOWN'),
+                 VERDICT.replace('C1: PASS - ok', 'C1: PASS - '),
+                 VERDICT.replace('C1: PASS - ok', 'C1: PASS'),
+                 VERDICT.replace('OVERALL: PASS', 'C3: PASS - unknown\nOVERALL: PASS'))
+        for text in cases:
+            with self.subTest(text=text):
+                self.start()
+                (self.run_dir / 'VERDICT-01.md').write_text(text)
+                state = (self.run_dir / 'STATE.json').read_bytes()
+                r = self.guard('finish', self.run_dir, 'pass', '--expect', self.digest, ok=False)
+                self.assertIn('incomplete', r.stdout.lower())
+                self.assertEqual((self.run_dir / 'STATE.json').read_bytes(), state)
+
+    def test_freeze_rejects_empty_expect_and_manual_expect(self):
+        for fields in ('CHECK: true\nEXPECT:  ', 'MANUAL: inspect\nEXPECT: text'):
+            with self.subTest(fields=fields):
+                self.start(freeze=False)
+                rubric = self.run_dir / 'RUBRIC.md'
+                rubric.write_text(rubric.read_text().replace('CHECK: test -s code.txt', fields))
+                r = self.guard('freeze', self.run_dir, code=2)
+                self.assertIn('EXPECT', r.stdout)
+                self.assertFalse((self.run_dir / 'FREEZE.json').exists())
+
+    def test_preflight_does_not_run_checks_after_guard_failure(self):
+        self.start(check="touch marker")
+        (self.ws / 'test.txt').write_text('changed')
+        self.guard('preflight', self.run_dir, ok=False)
+        self.assertFalse((self.ws / 'marker').exists())
+
+    def test_preflight_rechecks_guards_after_check(self):
+        self.start(check="python3 -c 'open(\"test.txt\",\"w\").write(\"changed\")'")
+        r = self.guard('preflight', self.run_dir, ok=False)
+        self.assertIn('protected file modified', r.stdout)
+        self.assertEqual((self.ws / 'test.txt').read_text(), 'changed')
+
     # --- finish gate ----------------------------------------------------------
     def test_finish_pass_needs_a_saved_passing_verdict(self):
         self.start()
@@ -452,6 +506,12 @@ class Guard(unittest.TestCase):
         source = GUARD.read_text()
         self.assertNotIn('def _git(', source)
         self.assertNotIn('and 0 or 2', source)
+
+    def test_finish_rejects_arbitrary_overall_punctuation(self):
+        self.start()
+        (self.run_dir / 'VERDICT-01.md').write_text(
+            VERDICT.replace('OVERALL: PASS', '!!!OVERALL: PASS!!!'))
+        self.guard('finish', self.run_dir, 'pass', '--expect', self.digest, ok=False)
 
     def test_finish_accepts_decorated_last_line(self):
         for last in ('**OVERALL: PASS**', 'OVERALL: PASS.'):

@@ -22,6 +22,8 @@
      CHECK: one command, run from the workspace root WITHOUT a shell: pipes,
      redirects, globs, `&&`, `||` and $VARS are not interpreted. It passes
      when it exits 0 and every EXPECT substring appears in its output.
+     EXPECT is allowed only with CHECK, may occur multiple times, and each
+     substring must be non-empty. Never attach EXPECT to MANUAL.
        CHECK: python3 -m pytest test_foo.py -q
        CHECK: python3 score.py
        EXPECT: SCORE: 20/20

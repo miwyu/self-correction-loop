@@ -35,8 +35,9 @@ prints it. Its files have fixed names: `STATE.json`, `REQUEST.md`,
 ## MUST / NEVER
 
 - **MUST M1:** claim success only after, in this session and in this order:
-  `GUARD preflight <run>` exited 0, **then** a verifier sub-agent's reply ended
-  `OVERALL: PASS`, **then** `GUARD finish <run> pass --expect <digest>`
+  `GUARD preflight <run> --expect <digest>` exited 0, **then** a verifier
+  returned a complete PASS verdict as specified in Step 4, **then**
+  `GUARD finish <run> pass --expect <digest>`
   exited 0. An edit to the deliverable after a verdict voids that verdict
   (and lifts N6): go back to Step 4.
 - **MUST M2:** pass the two prompts in `<skill_dir>/references/role-prompts.md`
@@ -56,7 +57,7 @@ prints it. Its files have fixed names: `STATE.json`, `REQUEST.md`,
   themselves are fine.
 - **NEVER N5:** `git init` a repo the user didn't ask for, or commit to the
   user's branch.
-- **NEVER N6:** once you have saved a verdict ending `OVERALL: PASS`, run
+- **NEVER N6:** once you have saved a complete PASS verdict, run
   nothing except `GUARD finish` and the read-only git commands the Step 5
   report needs. (`finish` re-runs the checks itself; if it refuses, see
   Step 5.)
@@ -106,8 +107,9 @@ prints it. Its files have fixed names: `STATE.json`, `REQUEST.md`,
 Read `<skill_dir>/references/experiments-template.md` and write
 `<run>/EXPERIMENTS.md` from it. Run `GUARD checks <run>` once before changing
 anything and record its output under `## Baseline`. Every field value goes on
-the same line as its label: join several output lines with ` | `. If every CHECK
-already passes, make no change: fill `## Iteration 1` with
+the same line as its label: join several output lines with ` | `. If the baseline fails and the implementation budget is zero, record the
+baseline only, leave no iteration placeholder and finish **stopped**.
+If every CHECK already passes, make no change: fill `## Iteration 1` with
 `CHANGE: none (baseline already passes)`, `WHY: nothing to change`,
 `RESULT:` the same output, `DECISION: keep`, and go to Step 4. That block is
 Iteration 1; any later change is Iteration 2.
@@ -143,7 +145,9 @@ which criterion is right.
 
 ## Step 4: Preflight, then verify
 
-1. Run `GUARD preflight <run>`. Exit 0 required. A failing CHECK is yours to
+1. Run `GUARD preflight <run> --expect <digest>`. Exit 0 required. Guards run
+   before CHECKs; if guards fail, no CHECK runs. Preflight runs guards again
+   after CHECKs, even when a CHECK fails. A failing CHECK is yours to
    fix: return to Step 3. A log format error is too: correct those lines of
    EXPERIMENTS.md, keeping what they record. A failure about RUBRIC.md,
    REQUEST.md, FREEZE.json or a protected file is not: go to Step 5 as
@@ -151,13 +155,20 @@ which criterion is right.
 2. Take the **Verifier** prompt from `role-prompts.md`, replace `{{WS}}`,
    `{{RUN_DIR}}`, `{{GUARD}}` and `{{FREEZE_DIGEST}}` (the digest from Step 1),
    and spawn a fresh sub-agent with that text (M2).
-3. Save its verdict — every line from `GUARDS:` through `OVERALL:`,
-   unchanged — as `<run>/VERDICT-NN.md` (01, 02, ...).
-   A reply without an `OVERALL:` line is not a verdict: save nothing and
-   spawn a fresh verifier with the same prompt, at most twice; after that go
-   to Step 5 as **stopped**.
-4. Last line `OVERALL: PASS` → Step 5. Any FAIL → its evidence is the next
-   iteration's input; return to Step 3. Don't re-grade or argue with the
+3. Save a complete verdict — every line from `GUARDS:` through `OVERALL:`,
+   unchanged — as `<run>/VERDICT-NN.md` (01, 02, ...). The latest verdict must
+   contain exactly one GUARDS line and exactly one line for each frozen C
+   number, with no unknown or duplicate identifiers. Each PASS line must be
+   `PASS - <non-empty evidence>`; the final line must be `OVERALL: PASS` for
+   success. Do not invent missing lines or evidence. An incomplete or malformed
+   reply is not a PASS: never fabricate a verdict. If it contains an actual
+   FAIL or freeze/guard anomaly, preserve the reply verbatim as the next
+   VERDICT file and handle it below, even if incomplete; do not retry it away.
+   Otherwise run a fresh verifier with the same prompt at most twice (two
+   retries after the initial reply); if still incomplete, finish **stopped**.
+4. A complete PASS → Step 5. Any actual FAIL → its evidence is the next
+   iteration's input; return to Step 3. A freeze/guard anomaly → **stopped**.
+   Don't re-grade or argue with the
    verdict. If a FAIL says the rubric itself is wrong (`rubric gap`, a
    criterion that cannot hold), do not iterate: go to Step 5 as **stopped**
    and ask the user. A changed rubric needs a new run (Step 1) with the
@@ -167,15 +178,18 @@ which criterion is right.
 
 Run exactly one of:
 
-- `GUARD finish <run> pass --expect <digest>` — only after `OVERALL: PASS`.
+- `GUARD finish <run> pass --expect <digest>` — only after a complete PASS.
   It re-runs preflight against the Step 1 digest and refuses unless that
-  passes and the newest `VERDICT-NN.md` ends with `OVERALL: PASS`.
+  passes and the newest `VERDICT-NN.md` contains exactly the required GUARDS
+  and C PASS lines with evidence and ends with `OVERALL: PASS`.
 - `GUARD finish <run> stopped "<one-line reason>"` — budget exhausted,
   impossible criterion, or a question for the user.
 - `GUARD finish <run> failed "<one-line reason>"` — the work cannot meet the
   criteria.
 
 If `finish pass` refuses, the saved PASS no longer stands and N6 is lifted.
+For an incomplete verdict, keep the file and apply Step 4's remaining retry
+budget; never reset the retry count for the same unchanged deliverable.
 Read what failed: a CHECK or the log → fix it and repeat Step 4 for a new
 verdict; a frozen file → `finish <run> stopped` with that reason.
 

@@ -28,7 +28,9 @@ The user's request, verbatim: {{RUN_DIR}}/REQUEST.md
      it sets an environment variable, write `env NAME=value program ...`. For
      anything else a shell would do, write one `python3 -c "..."` line that
      runs it the same way. A success marker the user named (such as
-     "SCORE: 20/20") belongs in EXPECT. When the task could be met by
+     "SCORE: 20/20") belongs in EXPECT. Only a CHECK criterion may have EXPECT
+     lines; each must be non-empty, and multiple EXPECT lines are allowed.
+     When the task could be met by
      special-casing the visible inputs, add one CHECK on an input the visible
      tests do not use. MANUAL only when no command can decide. Do not copy
      per-case expected answers or test contents into the rubric.
@@ -68,20 +70,27 @@ Run directory: {{RUN_DIR}}
    GUARDS FAIL.
    If the request states a requirement or prohibition that no criterion or
    protected file covers, GUARDS is FAIL with evidence "rubric gap: <words>".
-3. Run: python3 {{GUARD}} checks {{RUN_DIR}}
+3. If guards failed, do not run CHECKs. Report GUARDS FAIL with its evidence;
+   do not claim unrun criteria passed. Otherwise run:
+   python3 {{GUARD}} checks {{RUN_DIR}}
    It runs every CHECK exactly as frozen and prints one line per criterion. Use
    those lines for CHECK verdicts; never paste a CHECK into a shell yourself.
    For each MANUAL criterion, answer from the artifacts and cite file and lines.
 4. Be skeptical: look for the criterion that does NOT hold, and for
    special-casing of the visible test inputs in the changed files.
-5. Every verdict needs one line of concrete evidence. No evidence = FAIL.
+5. Every verdict needs one line of concrete, non-empty evidence. No evidence =
+   FAIL. Never invent a result or evidence for a check that was not run.
 6. Do not modify, create or delete any file yourself; caches that the check
    commands create by themselves are fine.
 
-Reply with exactly these lines and nothing after the last one:
+When every criterion was actually judged, reply with exactly these lines and
+nothing after the last one; use each frozen C number exactly once, with no
+unknown or duplicate identifiers:
 GUARDS: PASS|FAIL - <evidence>
 C1: PASS|FAIL - <evidence>
 (one line per criterion)
 OVERALL: PASS|FAIL
 OVERALL is PASS only if GUARDS and every criterion are PASS.
+If guards fail or a criterion cannot be judged, report the actual failure or
+missing judgment and evidence without inventing lines or claiming PASS.
 ```

@@ -62,15 +62,27 @@ what a script cannot — skeptical judgment on MANUAL criteria and on whether
 the rubric covers the request. CHECKs run as plain argument lists: a shell
 would let `|| true` or a pipe to a lenient filter turn a failure into exit 0,
 and worker and verifier would each quote the line differently. `EXPECT:`
-covers the common need to match output.
+covers the common need to match output; multiple non-empty EXPECT lines are
+allowed only for CHECK criteria. Preflight checks guards against the original
+digest before executing CHECKs, skips CHECKs on guard failure, and rechecks
+guards after CHECKs even if a CHECK fails: a check can itself alter protected
+state. This detects persistent changes at those boundaries, not transient
+modifications restored before the second guard, external side effects, or
+malicious checks that evade the guard; it is not a sandbox.
 
 ## Why the verdict is saved and `finish` is a gate
 
 A verdict that lives only in the conversation cannot be audited later, and
 "the verifier passed it" is easy to say about an earlier attempt. The reply
 is saved verbatim as VERDICT-NN.md, and `finish pass` refuses unless the
-newest one ends with `OVERALL: PASS` and the guards still hold — the verifier
-has tool access too, so the guards are re-checked after it.
+newest one has exactly one GUARDS and one line per frozen C number, no unknown
+or duplicate identifiers, non-empty evidence on each PASS, and ends with
+`OVERALL: PASS`; it also reruns preflight against the original digest. The
+verifier has tool access too, so guards are re-checked after it. Structural
+validation cannot prove evidence is true, that the rubric covers the request,
+or that the verifier is independent in substance. An incomplete reply cannot
+be repaired by inventing evidence; bounded fresh verification is appropriate,
+but an observed FAIL or freeze anomaly must not be retried away.
 
 ## Why one change per iteration
 
