@@ -34,6 +34,8 @@ prints it. Its files have fixed names: `STATE.json`, `REQUEST.md`,
 
 ## MUST / NEVER
 
+Run both the rubric author and the verifier in the foreground. Explicitly set run_in_background to false on each Agent call and wait for its final response before proceeding.
+
 - **MUST M1:** claim success only after, in this session and in this order:
   `GUARD preflight <run> --expect <digest>` exited 0, **then** a verifier
   returned a complete PASS verdict as specified in Step 4, **then**

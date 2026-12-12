@@ -110,3 +110,13 @@ tried; leave the cleanup to the user.
 A stale verdict (from an earlier attempt) or a self-graded "all checks pass"
 is how loops stop early. The one non-negotiable rule is that the last state
 of the artifacts is what got verified.
+
+## Why foreground agents and separate guard calls
+
+The worker needs the author's digest before starting and the verifier's
+verdict before finishing. Run both in the foreground: there is no independent
+work to overlap. In headless trials, background agents sometimes received a
+permission denial for compound commands. Use Write for the rubric and invoke
+each guard directly. Adding `; echo EXIT $?` changes the command the permission
+system checks. Read the tool result instead. If denied, report the denial;
+these instructions neither grant permissions nor guarantee execution.

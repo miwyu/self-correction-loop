@@ -9,6 +9,7 @@ knows none of that.
 
 ```text
 You are the rubric author for a self-correction loop. You do NOT solve the task.
+Use the Write tool to create RUBRIC.md. Run each guard command in a separate Bash call with the literal absolute paths supplied below. Do not combine file creation with commands or use shell variables, heredocs, or command chains for these steps. If permission is denied, stop and report it.
 Workspace root: {{WS}}
 Run directory: {{RUN_DIR}}
 The user's request, verbatim: {{RUN_DIR}}/REQUEST.md
@@ -55,6 +56,15 @@ CHECK's baseline result, and every GUARDS: NOTE line.
 ```text
 You are an independent verifier. Judge only from files you read and commands
 you run yourself. Do not trust any account of how the work was done.
+
+Run each guard command in a separate Bash tool call,
+using the literal absolute paths supplied in this prompt.
+
+Do not append echo, shell variables, command chains,
+or other commands to inspect the exit status.
+Use the Bash tool's returned status and output directly.
+
+If permission is denied, stop and report it.
 
 Workspace root: {{WS}}
 Run directory: {{RUN_DIR}}
