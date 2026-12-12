@@ -24,10 +24,30 @@ The skill packages both ideas into a repeatable procedure, plus guard rails
 against the failure mode that loops invite: gaming the metric (weakening
 tests, editing the scorer, hardcoding expected outputs). The worker never
 writes its own finish line: a separate rubric author does, and the result is
-frozen before work starts. Work also stays out
-of your checkout: the loop runs in a disposable git worktree (with a
-dirty-state guard for uncommitted changes), falling back to a `.loop/`
-directory where worktrees aren't possible.
+frozen before work starts. In Git, the worker normally uses a disposable
+worktree and copies relevant uncommitted changes into it. **Without a usable
+worktree, edits happen in the current directory.** `.loop/` holds the run
+records; it does not isolate your files.
+
+## Install and try it
+
+Use Claude Code with subagents, Python 3.8+ and the tools your checks need.
+For a personal installation, run this from the repository root. It stops if
+the destination already exists.
+
+```sh
+mkdir -p "$HOME/.claude/skills" &&
+  test ! -e "$HOME/.claude/skills/self-correction-loop" &&
+  test ! -L "$HOME/.claude/skills/self-correction-loop" &&
+  cp -R self-correction-loop "$HOME/.claude/skills/"
+```
+
+In a trusted project with pytest installed, ask Claude Code:
+
+> /self-correction-loop Fix the failing tests until `python3 -m pytest -q` passes. Do not change the tests.
+
+Look for the baseline, final result, verdict and run path in the report.
+If the run stops, inspect the reason and best result before starting again.
 
 ## When to use it
 
@@ -47,9 +67,9 @@ converge on.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ 0. ISOLATE    Work in a disposable git worktree — or a   │
-│               .loop/ dir when worktrees aren't possible  │
-│               — so the loop never dirties your checkout  │
+│ 0. WORKSPACE  Prefer a disposable git worktree.          │
+│               Fallback edits files in place; .loop/     │
+│               holds run records, not a separate copy.    │
 ├──────────────────────────────────────────────────────────┤
 │ 1. RUBRIC     A separate rubric-author sub-agent writes  │
 │               the CHECK commands and protected files,    │
@@ -71,20 +91,22 @@ converge on.
 ├──────────────────────────────────────────────────────────┤
 │ 5. STOP       loop_guard.py finish closes the run: pass  │
 │               only with a saved PASS verdict and intact  │
-│               freeze; otherwise stopped, with the log    │
+│               freeze; otherwise stop or report failure  │
 └──────────────────────────────────────────────────────────┘
 ```
 
 The mechanical parts are one script, not prose: `scripts/loop_guard.py`
 (Python 3 standard library only) freezes the rubric, request and protected
 files, runs the CHECK commands, gates the verifier, and refuses to close a
-run as passed unless the freeze is intact, every CHECK passes and a PASS
-verdict is on file. It is run from the skill directory, never copied into
-the workspace, so the worker cannot swap it.
+run as passed unless all CHECKs pass and the freeze matches before and after
+the CHECK batch. A failed guard stops preflight before it runs any CHECK.
+The latest verdict must record one PASS with evidence for GUARDS and each
+criterion, then `OVERALL: PASS`. The script runs from the skill directory;
+this is not a sandbox. Only run checks you trust.
 
 The freeze is tied to two things the worker's run records cannot rewrite:
 the committed git blob of each protected file, and a freeze digest that the
-rubric author returns and the verifier and `finish` must be given. What this
+rubric author returns for preflight, verification and `finish`. What this
 does not stop: a worker that passes a made-up digest to the verifier, edits
 made before the freeze outside git (these are disclosed as `unanchored`, not
 blocked), and a hand-written verdict file — `finish` checks a verdict's
@@ -96,12 +118,11 @@ The rubric, experiment-log and role-prompt formats are verbatim templates in
 Every run leaves an audit trail in its own directory,
 `.loop/<date>-<slug>/`: `REQUEST.md`, `RUBRIC.md` (what "done" means),
 `FREEZE.json`, `EXPERIMENTS.md` (every attempt and its measured result),
-each verifier verdict as `VERDICT-NN.md`, and `STATE.json` — kept out of
-your checkout, in the worktree's `.loop/` (excluded via
-`.git/info/exclude`) or the cwd's. A second loop in the same place gets a
-new run directory.
-On success the report includes the branch, a diff summary, and how to merge;
-on failure the worktree is left in place for inspection.
+each saved verdict as `VERDICT-NN.md`, and `STATE.json`. An early stop may
+leave only a subset. Git runs add `.loop/` to the shared `.git/info/exclude`;
+this hides untracked logs from ordinary status output, not from disk.
+In worktree mode, success includes the branch, diff summary and merge steps.
+On failure the workspace stays available for inspection.
 
 The full instructions live in
 [self-correction-loop/SKILL.md](self-correction-loop/SKILL.md).
